@@ -1,6 +1,6 @@
 const escapeHTML=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const asset=id=>'assets/v2-'+id+(id.endsWith('.svg')?'':'.webp');
-const picture=(id,alt,cls='')=>`<div class="picture ${cls}"><img src="${asset(id)}" alt="${escapeHTML(alt)}" draggable="false"></div>`;
+const picture=(id,alt,cls='')=>`<button class="picture image-zoom ${cls}" aria-label="放大圖片：${escapeHTML(alt)}" aria-haspopup="dialog" title="點擊放大"><img src="${asset(id)}" alt="${escapeHTML(alt)}" draggable="false"></button>`;
 const figure=(id,label,cls='')=>`<figure class="${cls}">${picture(id,label)}<figcaption>${escapeHTML(label)}</figcaption></figure>`;
 function body(s){const e=escapeHTML;if(s.layout==='cover')return `<img class="cover-image" src="${asset(s.image)}" alt="SpaceMe 圖書館入口擬真場景"><div class="cover-shade"></div><div class="cover-copy"><p class="eyebrow">${e(s.eyebrow)}</p><h1>${e(s.title).replace('到','<br>到')}</h1><p class="cover-sub">${e(s.subtitle)}</p><span class="cover-rule"></span><p class="cover-meta">${e(s.meta)}</p></div>`;
 if(s.layout==='grid')return `<div class="grid-four">${s.images.map((im,i)=>figure(im,s.labels[i])).join('')}</div>`;
@@ -16,6 +16,29 @@ return '';}
 const deck=document.getElementById('deck');deck.innerHTML=SLIDES.map((s,i)=>`<section class="slide ${s.layout}" aria-label="第 ${i+1} 頁" ${i?'hidden':''}>${s.layout==='cover'?'':`<header><p class="eyebrow">${escapeHTML(s.eyebrow)}</p><h2>${escapeHTML(s.title)}</h2>${s.subtitle?`<p class="subtitle">${escapeHTML(s.subtitle)}</p>`:''}</header>`}<div class="body">${body(s)}</div>${s.takeaway?`<p class="takeaway">${escapeHTML(s.takeaway)}</p>`:''}${s.footnote?`<p class="footnote">${escapeHTML(s.footnote)}</p>`:''}<footer><span>${escapeHTML(s.chapter)}</span><button class="page-jump" aria-label="第 ${i+1} 頁，開啟跳頁選單" aria-haspopup="dialog" aria-expanded="false" aria-controls="slide-jump">${String(i+1).padStart(2,'0')}</button></footer></section>`).join('');
 let current=0;const sections=[...document.querySelectorAll('.slide')];
 const jumpPanel=document.getElementById('slide-jump'),counter=document.getElementById('counter');
+const lightbox=document.getElementById('image-lightbox'),lightboxImage=document.getElementById('lightbox-image');
+const lightboxPrev=document.getElementById('lightbox-prev'),lightboxNext=document.getElementById('lightbox-next');
+let lightboxImages=[],lightboxIndex=0,lightboxOpener=null;
+function showImage(index){
+ lightboxIndex=(index+lightboxImages.length)%lightboxImages.length;
+ const source=lightboxImages[lightboxIndex];
+ lightboxImage.src=source.currentSrc||source.src;lightboxImage.alt=source.alt;
+ document.getElementById('lightbox-caption').textContent=source.alt;
+ document.getElementById('lightbox-count').textContent=`${lightboxIndex+1} / ${lightboxImages.length}`;
+ lightboxPrev.hidden=lightboxNext.hidden=lightboxImages.length<2;
+}
+function closeLightbox(){if(lightbox.open)lightbox.close();}
+lightbox.addEventListener('close',()=>{if(lightboxOpener?.getClientRects().length)lightboxOpener.focus({preventScroll:true});});
+document.querySelectorAll('.image-zoom').forEach(button=>button.addEventListener('click',()=>{
+ closeJump();lightboxOpener=button;
+ lightboxImages=[...button.closest('.slide').querySelectorAll('.image-zoom img')];
+ document.getElementById('lightbox-page').textContent=`第 ${current+1} 頁 · ${SLIDES[current].title}`;
+ showImage(lightboxImages.indexOf(button.querySelector('img')));lightbox.showModal();
+}));
+document.getElementById('lightbox-close').onclick=closeLightbox;
+lightboxPrev.onclick=()=>showImage(lightboxIndex-1);lightboxNext.onclick=()=>showImage(lightboxIndex+1);
+lightbox.addEventListener('click',event=>{if(event.target===lightbox||event.target.classList.contains('lightbox-view'))closeLightbox();});
+
 const jumpTriggers=[counter,...document.querySelectorAll('.page-jump')];
 document.getElementById('jump-list').innerHTML=SLIDES.map((s,i)=>`<li><a href="#${i+1}" data-slide="${i}"><span class="jump-number">${String(i+1).padStart(2,'0')}</span><span>${escapeHTML(s.title)}</span></a></li>`).join('');
 const jumpLinks=[...document.querySelectorAll('#jump-list a')];let jumpOpener=counter;
@@ -26,11 +49,19 @@ document.getElementById('jump-close').onclick=()=>closeJump(true);
 jumpLinks.forEach((link,i)=>link.addEventListener('click',e=>{e.preventDefault();show(i);counter.focus({preventScroll:true});}));
 document.addEventListener('pointerdown',e=>{if(!jumpPanel.hidden&&!jumpPanel.contains(e.target)&&!jumpTriggers.some(b=>b.contains(e.target)))closeJump();});
 document.addEventListener('focusin',e=>{if(!jumpPanel.hidden&&!jumpPanel.contains(e.target)&&!jumpTriggers.includes(e.target))closeJump();});
-function show(n){closeJump();current=Math.max(0,Math.min(SLIDES.length-1,n));sections.forEach((s,i)=>{s.hidden=i!==current;s.classList.toggle('active',i===current);});document.getElementById('counter').textContent=`${String(current+1).padStart(2,'0')} / ${SLIDES.length}`;counter.setAttribute('aria-label',`第 ${current+1} 頁，共 ${SLIDES.length} 頁，開啟跳頁選單`);jumpLinks.forEach((link,i)=>{if(i===current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===SLIDES.length-1;history.replaceState(null,'','#'+(current+1));document.title=`${current+1}. ${SLIDES[current].title}｜SpaceMe`;}
+function show(n){closeLightbox();closeJump();current=Math.max(0,Math.min(SLIDES.length-1,n));sections.forEach((s,i)=>{s.hidden=i!==current;s.classList.toggle('active',i===current);});document.getElementById('counter').textContent=`${String(current+1).padStart(2,'0')} / ${SLIDES.length}`;counter.setAttribute('aria-label',`第 ${current+1} 頁，共 ${SLIDES.length} 頁，開啟跳頁選單`);jumpLinks.forEach((link,i)=>{if(i===current)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});document.getElementById('prev').disabled=current===0;document.getElementById('next').disabled=current===SLIDES.length-1;history.replaceState(null,'','#'+(current+1));document.title=`${current+1}. ${SLIDES[current].title}｜SpaceMe`;}
 function resize(){const scale=Math.min(innerWidth/1600,(innerHeight-54)/900);deck.style.transform=`scale(${scale})`;document.getElementById('stage').style.height=`${900*scale}px`;document.getElementById('stage').style.width=`${1600*scale}px`;}
 async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{document.getElementById('fullscreen').textContent='請使用瀏覽器全螢幕';}}
 document.getElementById('prev').onclick=()=>show(current-1);document.getElementById('next').onclick=()=>show(current+1);document.getElementById('fullscreen').onclick=fullscreen;
 addEventListener('keydown',e=>{if(e.altKey||e.metaKey||e.ctrlKey)return;
+if(lightbox.open){
+ if(['ArrowRight','ArrowDown','PageDown'].includes(e.key)){e.preventDefault();showImage(lightboxIndex+1);}
+ if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();showImage(lightboxIndex-1);}
+ if(e.key==='Home'){e.preventDefault();showImage(0);}
+ if(e.key==='End'){e.preventDefault();showImage(lightboxImages.length-1);}
+ if(e.key==='Escape'){e.preventDefault();closeLightbox();}
+ return;
+}
 if(!jumpPanel.hidden){
  if(e.key==='Escape'){e.preventDefault();closeJump(true);return;}
  const index=jumpLinks.indexOf(document.activeElement);
